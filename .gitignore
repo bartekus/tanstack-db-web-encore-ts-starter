@@ -13,3 +13,7 @@ count.txt
 CLAUDE.md
 Caddyfile
 .claude
+encore.gen.go
+encore.gen.cue
+/.encore
+/encore.gen
