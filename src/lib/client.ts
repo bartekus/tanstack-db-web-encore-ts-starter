@@ -32,6 +32,8 @@ const BROWSER = typeof globalThis === "object" && ("window" in globalThis);
  * Client is an API client for the goa-encore-7br2 Encore application.
  */
 export default class Client {
+    public readonly projects: projects.ServiceClient
+    public readonly todos: todos.ServiceClient
     public readonly users: users.ServiceClient
     private readonly options: ClientOptions
     private readonly target: string
@@ -47,6 +49,8 @@ export default class Client {
         this.target = target
         this.options = options ?? {}
         const base = new BaseClient(this.target, this.options)
+        this.projects = new projects.ServiceClient(base)
+        this.todos = new todos.ServiceClient(base)
         this.users = new users.ServiceClient(base)
     }
 
@@ -76,6 +80,114 @@ export interface ClientOptions {
 
     /** Default RequestInit to be used for the client */
     requestInit?: Omit<RequestInit, "headers"> & { headers?: Record<string, string> }
+}
+
+export namespace projects {
+    export interface CreateProjectInput {
+        name: string
+        description: string | null
+        "shared_user_ids": string[]
+        "owner_id": string
+    }
+
+    export interface ProjectMutationResult {
+        item: any
+        txid: number
+    }
+
+    export interface UpdateProjectData {
+        name?: string
+        description?: string | null
+        "shared_user_ids"?: string[]
+    }
+
+    export class ServiceClient {
+        private baseClient: BaseClient
+
+        constructor(baseClient: BaseClient) {
+            this.baseClient = baseClient
+            this.create = this.create.bind(this)
+            this.destroy = this.destroy.bind(this)
+            this.update = this.update.bind(this)
+        }
+
+        public async create(params: CreateProjectInput): Promise<{
+    item: any
+    txid: number
+}> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/projects`, JSON.stringify(params))
+            return await resp.json() as {
+    item: any
+    txid: number
+}
+        }
+
+        public async destroy(id: number): Promise<ProjectMutationResult> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/projects/${encodeURIComponent(id)}`)
+            return await resp.json() as ProjectMutationResult
+        }
+
+        public async update(id: number, params: {
+    data: UpdateProjectData
+}): Promise<ProjectMutationResult> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("PATCH", `/projects/${encodeURIComponent(id)}`, JSON.stringify(params))
+            return await resp.json() as ProjectMutationResult
+        }
+    }
+}
+
+export namespace todos {
+    export interface CreateTodoInput {
+        "user_id": string
+        text: string
+        completed: boolean
+        "project_id": number
+        "user_ids": string[]
+    }
+
+    export interface TodoMutationResult {
+        item: any
+        txid: number
+    }
+
+    export interface UpdateTodoData {
+        text?: string
+        completed?: boolean
+    }
+
+    export class ServiceClient {
+        private baseClient: BaseClient
+
+        constructor(baseClient: BaseClient) {
+            this.baseClient = baseClient
+            this.create = this.create.bind(this)
+            this.destroy = this.destroy.bind(this)
+            this.update = this.update.bind(this)
+        }
+
+        public async create(params: CreateTodoInput): Promise<TodoMutationResult> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("POST", `/todos`, JSON.stringify(params))
+            return await resp.json() as TodoMutationResult
+        }
+
+        public async destroy(id: number): Promise<TodoMutationResult> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("DELETE", `/todos/${encodeURIComponent(id)}`)
+            return await resp.json() as TodoMutationResult
+        }
+
+        public async update(id: number, params: {
+    data: UpdateTodoData
+}): Promise<TodoMutationResult> {
+            // Now make the actual call to the API
+            const resp = await this.baseClient.callTypedAPI("PATCH", `/todos/${encodeURIComponent(id)}`, JSON.stringify(params))
+            return await resp.json() as TodoMutationResult
+        }
+    }
 }
 
 export namespace users {

@@ -1,12 +1,11 @@
-import { trpc } from "@/lib/trpc-client"
+import { getEncoreClient } from "@/lib/encore-client"
 
-// This module provides a thin abstraction over the current tRPC-based
-// mutation layer. It intentionally mirrors the shape of the mutation
-// API described in `conversion-report.md` so that it can later be
-// replaced by an Encore.ts client with minimal changes.
-//
-// During the Encore.ts migration, the implementations below can be
-// swapped to call the generated Encore client instead of `trpc`.
+// This module provides a thin abstraction over the mutation layer.
+// It mirrors the shape of the mutation API described in
+// `conversion-report.md`, and is now implemented via the Encore.ts
+// generated client.
+
+const encore = getEncoreClient()
 
 export const projectsMutations = {
   create: (input: {
@@ -15,7 +14,7 @@ export const projectsMutations = {
     owner_id: string
     shared_user_ids: string[]
   }) => {
-    return trpc.projects.create.mutate(input)
+    return encore.projects.create(input)
   },
 
   update: (input: {
@@ -26,11 +25,11 @@ export const projectsMutations = {
       shared_user_ids: string[]
     }
   }) => {
-    return trpc.projects.update.mutate(input)
+    return encore.projects.update(input.id, { data: input.data })
   },
 
   delete: (input: { id: number }) => {
-    return trpc.projects.delete.mutate(input)
+    return encore.projects.destroy(input.id)
   },
 }
 
@@ -42,7 +41,7 @@ export const todosMutations = {
     project_id: number
     user_ids: string[]
   }) => {
-    return trpc.todos.create.mutate(input)
+    return encore.todos.create(input)
   },
 
   update: (input: {
@@ -52,11 +51,11 @@ export const todosMutations = {
       completed: boolean
     }
   }) => {
-    return trpc.todos.update.mutate(input)
+    return encore.todos.update(input.id, { data: input.data })
   },
 
   delete: (input: { id: number }) => {
-    return trpc.todos.delete.mutate(input)
+    return encore.todos.destroy(input.id)
   },
 }
 
