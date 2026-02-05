@@ -8,6 +8,19 @@ interface CaddyPluginOptions {
   encoding?: boolean
   autoStart?: boolean
   configPath?: string
+
+  // New: optional API/Encore TLS fronting
+  api?: {
+    enabled?: boolean
+
+    // Where Caddy listens for HTTPS
+    httpsHost?: string
+    httpsPort?: number
+
+    // Where Caddy proxies to (Encore)
+    upstreamHost?: string
+    upstreamPort?: number
+  }
 }
 
 export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
@@ -17,36 +30,56 @@ export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
     encoding = true,
     autoStart = true,
     configPath = `Caddyfile`,
+    api = {
+      enabled: true,
+      httpsPort: 4000,     // Caddy listens here
+      upstreamPort: 4001,  // Encore must listen here
+    },
   } = options
+
+  const apiEnabled = api.enabled ?? true
+
+  // Recommended defaults: keep Encore on 4000, expose TLS on 4443
+  // If you want https://localhost:4000, set api.httpsPort=4000 and move Encore to upstreamPort=4001
+  const apiHttpsHost = api.httpsHost ?? `localhost`
+  const apiHttpsPort = api.httpsPort ?? 4443
+  const apiUpstreamHost = api.upstreamHost ?? `localhost`
+  const apiUpstreamPort = api.upstreamPort ?? 4000
 
   let caddyProcess: ChildProcess | null = null
   let vitePort: number | undefined
   let caddyStarted = false
 
-  const generateCaddyfile = (vitePort: number) => {
-    const config = `localhost:${httpsPort} {
-  reverse_proxy ${host}:${vitePort}${
-    encoding
-      ? `
+  const encodeBlock = encoding
+    ? `
   encode {
     gzip
   }`
-      : ``
-  }
+    : ``
+
+  const generateCaddyfile = (vitePort: number) => {
+    const webBlock = `localhost:${httpsPort} {
+  reverse_proxy ${host}:${vitePort}${encodeBlock}
+  tls internal
 }
 `
-    return config
+
+    const apiBlock = apiEnabled
+      ? `
+${apiHttpsHost}:${apiHttpsPort} {
+  reverse_proxy ${apiUpstreamHost}:${apiUpstreamPort}${encodeBlock}
+  tls internal
+}
+`
+      : ``
+
+    return webBlock + apiBlock
   }
 
   const startCaddy = (configPath: string) => {
-    if (caddyProcess) {
-      return
-    }
+    if (caddyProcess) return
 
-    caddyProcess = spawn(`caddy`, [`run`, `--config`, configPath], {
-      // stdio: "inherit",
-      // shell: true,
-    })
+    caddyProcess = spawn(`caddy`, [`run`, `--config`, configPath], {})
 
     caddyProcess.on(`error`, (error) => {
       console.error(`Failed to start Caddy:`, error.message)
@@ -59,11 +92,9 @@ export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
       caddyProcess = null
     })
 
-    // Handle process cleanup
     const cleanup = () => {
       if (caddyProcess && !caddyProcess.killed) {
         caddyProcess.kill(`SIGTERM`)
-        // Force kill if it doesn't terminate gracefully
         setTimeout(() => {
           if (caddyProcess && !caddyProcess.killed) {
             caddyProcess.kill(`SIGKILL`)
@@ -83,7 +114,6 @@ export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
   const stopCaddy = () => {
     if (caddyProcess && !caddyProcess.killed) {
       caddyProcess.kill(`SIGTERM`)
-      // Force kill if it doesn't terminate gracefully
       setTimeout(() => {
         if (caddyProcess && !caddyProcess.killed) {
           caddyProcess.kill(`SIGKILL`)
@@ -97,28 +127,22 @@ export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
     if (autoStart && vitePort && !caddyStarted) {
       caddyStarted = true
 
-      // Check if `caddy` binary is available before starting (sync)
       try {
         const check = spawnSync(`caddy`, [`--version`], { stdio: `ignore` })
         if (check.error || check.status !== 0) {
-          throw new Error(
-            `\`caddy\` binary not found or is not working. Please ensure Caddy is installed and available in your PATH.`
-          )
+          throw new Error(`caddy check failed`)
         }
-      } catch (_err) {
+      } catch {
         console.error(
           `\`caddy\` binary not found or is not working. Please ensure Caddy is installed and available in your PATH.`,
-          `\nCaddy is required to be able to serve local development with HTTP2 support.`,
-          `\n  - Install Caddy: https://caddyserver.com/docs/install`,
-          `\n  - If you have \`asdf\`, run \`asdf install\``
+          `\nCaddy is required to serve local development with HTTP2 support.`,
+          `\n  - Install Caddy: https://caddyserver.com/docs/install`
         )
         process.exit(1)
       }
-      // Generate Caddyfile
+
       const caddyConfig = generateCaddyfile(vitePort)
       writeFileSync(configPath, caddyConfig)
-
-      // Start Caddy
       startCaddy(configPath)
     }
   }
@@ -126,10 +150,15 @@ export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
   return {
     name: `vite-plugin-caddy`,
     configureServer(server) {
-      // Override Vite's printUrls function
       server.printUrls = function () {
         console.log()
-        console.log(`  ➜  Local:   https://localhost:${httpsPort}/`)
+        console.log(`  ➜  Web:   https://localhost:${httpsPort}/`)
+        if (apiEnabled) {
+          console.log(`  ➜  API:   https://${apiHttpsHost}:${apiHttpsPort}/`)
+          console.log(
+            `       (proxy -> http://${apiUpstreamHost}:${apiUpstreamPort})`
+          )
+        }
         console.log()
         console.log(
           `  Note: running through Caddy. You might be prompted for password to install HTTPS certificates for local development.`
@@ -146,16 +175,11 @@ export function caddyPlugin(options: CaddyPluginOptions = {}): Plugin {
 
       const originalListen = server.listen
       server.listen = function (port?: number, isRestart?: boolean) {
-        if (port) {
-          vitePort = port
-        }
-
+        if (port) vitePort = port
         const result = originalListen.call(this, port, isRestart)
 
-        // Try to start Caddy after server is listening
-        if (result && typeof result.then === `function`) {
-          result.then(() => {
-            // Check if we now have a port from the server
+        if (result && typeof (result as any).then === `function`) {
+          ;(result as any).then(() => {
             if (!vitePort && server.config.server.port) {
               vitePort = server.config.server.port
             }

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://encore.dev/schemas/infra.schema.json",
+  "sql_servers": [
+    {
+      "host": "localhost:54321",
+      "databases": {
+        "electric": {
+          "username": "postgres",
+          "password": {"$env": "DB_PASSWORD"}
+        }
+      }
+    }
+  ],
+  "secrets": {
+    "DATABASE_URL": { "$env": "DATABASE_URL" },
+    "BETTER_AUTH_SECRET": { "$env": "BETTER_AUTH_SECRET" }
+  }
+}
